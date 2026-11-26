@@ -1,0 +1,66 @@
+# Ambiente virtual e cache Python
+.venv/
+venv/
+ENV/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Dados locais e planilhas
+/data/
+/dados/
+/datasets/
+/raw/
+/input/
+/output/
+/temp/
+*.csv
+*.xlsx
+*.xls
+*.xlsm
+*.parquet
+*.feather
+*.db
+*.sqlite
+*.sqlite3
+*.log
+
+# Temporários do Office
+~$*.xlsx
+~$*.xls
+~$*.docx
+
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.lnk
+
+# Segredos e configurações locais
+.env
+.env.*
+*.pem
+*.key
+secrets.toml
+cookies.txt
+*_cookies.txt
+
+# IDEs e editores
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Exceções (manter no final)
+!.env.example
+!tests/fixtures/**
+!meuyt/recursos/**
+*.zip 
