@@ -4,6 +4,15 @@
 - Ferramenta pessoal para baixar vídeos/playlists do YouTube, converter vídeos para MP4 H.264 e extrair áudio MP3.
 
 ## Concluído
+- [x] Aba **Configurações**: salva imediatamente a pasta padrão e informa se a preferência não pôde ser gravada.
+- [x] Aba **Baixar**: baixa links diretos em partes paralelas quando o servidor aceita intervalos HTTP; senão, usa o fluxo padrão.
+- [x] Aba **Configurações**: define e salva a pasta padrão de downloads, sincronizada com o destino da aba Baixar.
+- [x] Aba **Baixar**: links diretos PHP reutilizam os metadados da análise para não repetir a consulta ao servidor.
+- [x] Aba **Baixar**: identifica explicitamente HTTP 503 como indisponibilidade temporária do servidor remoto.
+- [x] Aba **Baixar**: exibe velocidade, ETA e bytes baixados/tamanho total (quando informado pelo servidor).
+- [x] Aba **Baixar**: links PHP diretos usam um identificador curto no nome do arquivo para evitar nomes inválidos no Windows.
+- [x] Aba **Baixar**: links diretos PHP com nome real `.mp4` na consulta são normalizados antes do download.
+- [x] Aba **Baixar**: barra de progresso total para acompanhar todos os itens selecionados.
 - [x] Aba **Baixar**: playlist, histórico/retomada, conexões, pausa, repetição por estratégias, parada por anti-robô, importação de `cookies.txt`.
 - [x] Aba **Converter**: CPU/GPU (NVENC detectado na GTX 1650 após atualizar o driver), limite de uso, codecs na tabela.
 - [x] Aba **Áudio**: extrai MP3 (128/192/256/320 kbps) ao lado do vídeo; testes com ffmpeg real.

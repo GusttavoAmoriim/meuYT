@@ -22,6 +22,7 @@ def janela(qtbot, tmp_path):
                         ServicoConversao(), ServicoDeteccao())
     j._config.clear()
     j.edit_pasta.setText(str(tmp_path / "downloads"))
+    j.edit_pasta_config.setText(str(tmp_path / "downloads"))
     qtbot.addWidget(j)
     j.show()
     yield j
@@ -54,6 +55,7 @@ def test_fluxo_completo(janela, qtbot, servidor_local, tmp_path):
     item = janela.modelo.itens[0]
     assert item.status == Status.CONCLUIDO and item.progresso == 100
     assert Path(item.arquivo).exists()
+    assert janela.barra_total.value() == 100
     assert janela.bt_analisar.isEnabled() and not janela.bt_cancelar.isEnabled()
     assert "Concluídos: 1" in janela.label_resumo.text()
     # o log do app registrou o download e o arquivo de log existe
@@ -91,6 +93,30 @@ def test_qualidade_desabilita_em_audio(janela):
     assert not janela.combo_qualidade.isEnabled()
     janela.combo_formato.setCurrentIndex(0)
     assert janela.combo_qualidade.isEnabled()
+
+
+def test_aba_configuracoes_define_pasta_padrao(janela, monkeypatch, tmp_path):
+    from PyQt6.QtWidgets import QFileDialog
+    pasta = str(tmp_path / "novo_destino")
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *_args: pasta)
+
+    janela.botoes_nav[3].click()
+    assert janela.abas.currentIndex() == 3
+    janela.bt_pasta_config.click()
+    assert janela.edit_pasta_config.text() == pasta
+    assert janela.edit_pasta.text() == pasta
+    from PyQt6.QtCore import QSettings
+    from meuyt import APLICATIVO, ORGANIZACAO
+    assert QSettings(ORGANIZACAO, APLICATIVO).value("pasta") == pasta
+
+    janela.edit_pasta.setText(str(tmp_path / "pasta_historica"))
+    janela.edit_url.setText("https://example.test/video.mp4")
+    monkeypatch.setattr(janela.analise, "analisar", lambda *_args: None)
+    janela.analisar()
+    assert janela.edit_pasta.text() == pasta
+
+    janela.close()
+    assert janela._config.value("pasta") == pasta
 
 
 def test_filtro_do_log(janela):

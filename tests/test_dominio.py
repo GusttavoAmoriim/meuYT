@@ -43,6 +43,7 @@ def test_itens_playlist_ignora_privados():
 def test_classificar_erro():
     assert "privado" in classificar_erro("ERROR: Private video. Sign in")
     assert "429" in classificar_erro("HTTP Error 429: Too Many Requests")
+    assert "503" in classificar_erro("HTTP Error 503: Service Temporarily Unavailable")
     assert "ffmpeg" in classificar_erro("ERROR: ffprobe and ffmpeg not found")
     assert "rede" in classificar_erro("Unable to download webpage: getaddrinfo failed")
     assert "\x1b" not in classificar_erro("\x1b[0;31mERROR:\x1b[0m HTTP Error 403")

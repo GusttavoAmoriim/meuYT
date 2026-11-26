@@ -138,6 +138,17 @@ def formatar_velocidade(bytes_por_s: float | None) -> str:
     return ""
 
 
+def formatar_tamanho(bytes_total: int | None) -> str:
+    if bytes_total is None:
+        return ""
+    valor = float(max(0, bytes_total))
+    for unidade in ("B", "KB", "MB", "GB", "TB"):
+        if valor < 1024 or unidade == "TB":
+            return f"{valor:.1f} {unidade}" if unidade != "B" else f"{int(valor)} B"
+        valor /= 1024
+    return ""
+
+
 def formatar_eta(segundos: float | None) -> str:
     if segundos is None:
         return ""
@@ -201,6 +212,8 @@ _REGRAS_ERRO: list[tuple[tuple[str, ...], str]] = [
      "O site pediu verificação anti-robô (talvez precise de cookies)"),
     (("confirm your age", "age-restricted", "age restricted"),
      "Restrição de idade (exige login)"),
+    (("http error 503", "service temporarily unavailable"),
+     "Servidor do link indisponível temporariamente (HTTP 503): tente novamente mais tarde"),
     (("http error 429", "too many requests"), "Muitas requisições (429): aguarde um pouco"),
     (("http error 403",), "Acesso negado (403): tente atualizar o yt-dlp"),
     (("http error 404", "video unavailable", "this video is unavailable",
@@ -216,6 +229,10 @@ _REGRAS_ERRO: list[tuple[tuple[str, ...], str]] = [
     (("unable to download webpage", "urlerror", "getaddrinfo", "temporary failure",
       "timed out", "connection reset", "connection refused", "network is unreachable"),
      "Falha de rede"),
+    (("extracted extension", "unsafe file extension"),
+     "Link direto com extensão incompatível; use o endereço direto do arquivo MP4"),
+    (("invalid argument", "unable to open for writing"),
+     "Nome de arquivo inválido ou caminho muito longo; verifique o destino"),
 ]
 
 

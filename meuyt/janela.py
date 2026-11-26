@@ -23,6 +23,7 @@ from PyQt6.QtWidgets import (
     QListWidgetItem,
     QMainWindow,
     QPlainTextEdit,
+    QProgressBar,
     QPushButton,
     QScrollArea,
     QSpinBox,
@@ -50,6 +51,7 @@ NIVEIS = [("Tudo (depuração)", logging.DEBUG), ("Info", logging.INFO),
 
 _EVENTOS_DIARIO = {Status.BAIXANDO.value: "INICIADO", Status.CONCLUIDO.value: "CONCLUIDO",
                    Status.ERRO.value: "ERRO", Status.CANCELADO.value: "CANCELADO"}
+_FINAIS_DOWNLOAD = (Status.CONCLUIDO, Status.ERRO, Status.CANCELADO)
 
 
 class DialogoDetalhe(QDialog):
@@ -160,6 +162,10 @@ class JanelaPrincipal(QMainWindow):
         self._registro: historico.Registro | None = None
         self._destino_fixo: Path | None = None  # definido ao retomar do histórico
         self._aviso_final = ""
+        self._total_download = 0
+        self._download_finalizados = 0
+        self._download_pct_atual = 0
+        self._linhas_download_finalizadas: set[int] = set()
         self._config = QSettings(ORGANIZACAO, APLICATIVO)
 
         from .servicos import ServicoAudio
@@ -186,7 +192,8 @@ class JanelaPrincipal(QMainWindow):
         self.spin_conexoes.setRange(CONEXOES_MIN, CONEXOES_MAX)
         self.spin_conexoes.setValue(CONEXOES_PADRAO)
         self.spin_conexoes.setMinimumWidth(72)
-        self.spin_conexoes.setToolTip("Pedaços baixados ao mesmo tempo (acelera formatos HLS, como o 1080p Premium)")
+        self.spin_conexoes.setToolTip(
+            "Partes baixadas ao mesmo tempo; funciona em HLS e arquivos diretos cujo servidor aceite intervalos.")
         self.combo_pausa = QComboBox()
         for rotulo, valor in ROTULOS_PAUSA:
             self.combo_pausa.addItem(rotulo, valor)
@@ -202,6 +209,10 @@ class JanelaPrincipal(QMainWindow):
         self.edit_pasta = QLineEdit(readOnly=True)
         self.bt_pasta = QPushButton("Escolher…")
         self.bt_abrir_downloads = QPushButton("Abrir pasta de downloads")
+        self.edit_pasta_config = QLineEdit(readOnly=True)
+        self.bt_pasta_config = QPushButton("Escolher pasta…")
+        self.bt_pasta_config.setObjectName("primary")
+        self.bt_abrir_pasta_config = QPushButton("Abrir pasta")
 
         self.tabela = QTableView()
         self.tabela.setModel(self.modelo)
@@ -223,6 +234,9 @@ class JanelaPrincipal(QMainWindow):
         self.bt_baixar.setEnabled(False)
         self.bt_cancelar = QPushButton("Cancelar")
         self.bt_cancelar.setEnabled(False)
+        self.barra_total = QProgressBar()
+        self.barra_total.setFormat("Total: %p%")
+        self.barra_total.setValue(0)
         self.label_resumo = QLabel("Cole um link e clique em Analisar.")
         self.label_resumo.setWordWrap(True)
 
@@ -234,6 +248,9 @@ class JanelaPrincipal(QMainWindow):
         self.bt_cancelar.setIcon(tema.icone("square", tema.PRIMARIA, tema.PRIMARIA, 18))
         self.bt_historico.setIcon(tema.icone("clock", "#4A3F3C", "#4A3F3C", 18))
         self.bt_pasta.setIcon(tema.icone("folder", "#4A3F3C", "#4A3F3C", 18))
+        self.bt_pasta.setObjectName("primary")
+        self.bt_pasta_config.setIcon(tema.icone("folder", "#FFFFFF", "#FFFFFF", 18))
+        self.bt_abrir_pasta_config.setIcon(tema.icone("folder", "#4A3F3C", "#4A3F3C", 18))
         self.bt_analisar.setIcon(tema.icone("search", "#4A3F3C", "#4A3F3C", 18))
 
         def linha(*itens) -> QHBoxLayout:
@@ -261,7 +278,17 @@ class JanelaPrincipal(QMainWindow):
         self.tabela.setMinimumHeight(220)
         l_lista.addWidget(self.tabela, 1)
         l_lista.addLayout(linha(self.bt_todos, self.bt_nenhum, self.bt_faltam, None, self.bt_historico))
+        l_lista.addWidget(self.barra_total)
         l_lista.addWidget(self.label_resumo)
+
+        card_config, l_config = tema.cartao("Pasta padrão de download")
+        l_config.addWidget(QLabel(
+            "Os próximos downloads serão salvos nesta pasta. Playlists podem criar uma subpasta própria."))
+        linha_config = linha(self.edit_pasta_config, self.bt_pasta_config, self.bt_abrir_pasta_config)
+        l_config.addLayout(linha_config)
+        linha_config.setStretch(0, 1)
+        pagina_config = tema.pagina(
+            "settings", "Configurações", "Defina onde o MeuYT salva os downloads por padrão.", card_config)
 
         corpo = QWidget()
         lay_corpo = QVBoxLayout(corpo)
@@ -302,6 +329,7 @@ class JanelaPrincipal(QMainWindow):
             self.aba_conversao))
         self.abas.addWidget(tema.pagina(
             "music", "Áudio", "Extrai o áudio de vídeos e salva em MP3.", self.aba_audio))
+        self.abas.addWidget(pagina_config)
 
         # barra lateral
         barra_lat = QFrame()
@@ -325,7 +353,9 @@ class JanelaPrincipal(QMainWindow):
         self.grupo_nav = QButtonGroup(self)
         self.grupo_nav.setExclusive(True)
         self.botoes_nav = []
-        for i, (rotulo_nav, ic) in enumerate((("Baixar", "download"), ("Converter", "film"), ("Áudio", "music"))):
+        for i, (rotulo_nav, ic) in enumerate((
+                ("Baixar", "download"), ("Converter", "film"), ("Áudio", "music"),
+                ("Configurações", "settings"))):
             b = QPushButton(rotulo_nav)
             b.setObjectName("nav")
             b.setCheckable(True)
@@ -382,7 +412,10 @@ class JanelaPrincipal(QMainWindow):
         self.edit_url.returnPressed.connect(self.analisar)
         self.combo_formato.currentIndexChanged.connect(self._atualizar_qualidade)
         self.bt_pasta.clicked.connect(self.escolher_pasta)
+        self.bt_pasta_config.clicked.connect(self.escolher_pasta_configuracao)
         self.bt_abrir_downloads.clicked.connect(lambda: abrir_pasta(Path(self.edit_pasta.text())))
+        self.bt_abrir_pasta_config.clicked.connect(
+            lambda: abrir_pasta(Path(self.edit_pasta_config.text())))
         self.bt_todos.clicked.connect(lambda: self.modelo.marcar_todos(True))
         self.bt_nenhum.clicked.connect(lambda: self.modelo.marcar_todos(False))
         self.bt_faltam.clicked.connect(self.modelo.marcar_pendentes)
@@ -415,8 +448,14 @@ class JanelaPrincipal(QMainWindow):
             return
         self._url, self._erro_geral = url, ""
         self._destino_fixo = None
+        self.edit_pasta.setText(self.edit_pasta_config.text())
         self._ocupado(True)
         self.modelo.set_itens([])
+        self.barra_total.setValue(0)
+        self._total_download = 0
+        self._download_finalizados = 0
+        self._download_pct_atual = 0
+        self._linhas_download_finalizadas = set()
         self.label_resumo.setText("Analisando o link…")
         self.analise.analisar(url)
 
@@ -441,8 +480,27 @@ class JanelaPrincipal(QMainWindow):
     def escolher_pasta(self) -> None:
         pasta = QFileDialog.getExistingDirectory(self, "Pasta de destino", self.edit_pasta.text())
         if pasta:
-            self._destino_fixo = None
-            self.edit_pasta.setText(pasta)
+            self._definir_pasta_download(pasta)
+
+    def escolher_pasta_configuracao(self) -> None:
+        pasta = QFileDialog.getExistingDirectory(
+            self, "Pasta padrão de download", self.edit_pasta_config.text())
+        if pasta:
+            self._definir_pasta_download(pasta)
+
+    def _definir_pasta_download(self, pasta: str) -> None:
+        self._destino_fixo = None
+        self.edit_pasta.setText(pasta)
+        self.edit_pasta_config.setText(pasta)
+        self._config.setValue("pasta", pasta)
+        self._config.sync()
+        if self._config.status() != QSettings.Status.NoError:
+            log.error("Não foi possível salvar a pasta padrão de downloads nas configurações.")
+            self.label_resumo.setText(
+                "A pasta foi selecionada, mas não foi possível salvar a preferência. "
+                "Verifique as permissões do perfil do usuário.")
+        else:
+            log.info("Pasta padrão de downloads salva: %s", pasta)
 
     def _subpasta(self, total: int) -> str:
         return historico.subpasta_da_colecao(self._titulo_colecao, total)
@@ -537,6 +595,9 @@ class JanelaPrincipal(QMainWindow):
         self._opcoes_atuais = opcoes
         self._aviso_final = ""
         self.modelo.reiniciar([n for n, _ in marcados])
+        self._total_download, self._download_finalizados, self._download_pct_atual = len(marcados), 0, 0
+        self._linhas_download_finalizadas = set()
+        self.barra_total.setValue(0)
         self._ocupado(True, baixando=True)
         self.label_resumo.setText(f"Baixando {len(marcados)} item(ns)…")
         log.info("Iniciando %d download(s) em %s (formato=%s, altura=%s)",
@@ -550,15 +611,31 @@ class JanelaPrincipal(QMainWindow):
 
     def _progresso(self, linha: int, pct: int, texto: str) -> None:
         self.modelo.atualizar_progresso(linha, pct)
+        self._download_pct_atual = pct
+        self._atualizar_download_total()
         if texto:
             self.statusBar().showMessage(texto)
+            if 0 <= linha < len(self.modelo.itens):
+                self.label_resumo.setText(f"Baixando {self.modelo.itens[linha].titulo} — {texto}")
 
     def _status(self, linha: int, status: str, motivo: str, detalhe: str, arquivo: str) -> None:
         self.modelo.atualizar_status(linha, status, motivo, detalhe, arquivo)
+        estado = Status(status)
+        if estado in _FINAIS_DOWNLOAD and linha not in self._linhas_download_finalizadas:
+            self._linhas_download_finalizadas.add(linha)
+            self._download_finalizados += 1
+            self._download_pct_atual = 0
+            self._atualizar_download_total()
         self._gravar_registro()
         evento = _EVENTOS_DIARIO.get(status)
         if evento and 0 <= linha < len(self.modelo.itens):
             self.historico.anotar(evento, self.modelo.itens[linha].titulo, arquivo or motivo)
+
+    def _atualizar_download_total(self) -> None:
+        if getattr(self, "_total_download", 0):
+            valor = int((self._download_finalizados * 100 + self._download_pct_atual)
+                        / self._total_download)
+            self.barra_total.setValue(valor)
 
     def _guardar_aviso(self, mensagem: str) -> None:
         self._aviso_final = mensagem
@@ -585,6 +662,8 @@ class JanelaPrincipal(QMainWindow):
     def _terminado(self, ok: int, erros: int, cancelados: int) -> None:
         self._ocupado(False)
         self.bt_baixar.setEnabled(bool(self.modelo.itens))
+        if ok and not erros and not cancelados:
+            self.barra_total.setValue(100)
         dica = " Veja a coluna Status ou copie o relatório de erro." if erros else ""
         self.label_resumo.setText(
             f"Concluídos: {ok} · Erros: {erros} · Cancelados: {cancelados}.{dica}"
@@ -635,7 +714,8 @@ class JanelaPrincipal(QMainWindow):
     def _ocupado(self, ocupado: bool, baixando: bool = False) -> None:
         for w in (self.bt_analisar, self.edit_url, self.combo_formato, self.bt_pasta,
                   self.bt_todos, self.bt_nenhum, self.bt_faltam, self.bt_historico,
-                  self.spin_conexoes, self.combo_pausa, self.bt_cookies_importar, self.bt_cookies_remover):
+                  self.spin_conexoes, self.combo_pausa, self.bt_cookies_importar, self.bt_cookies_remover,
+                  self.bt_pasta_config):
             w.setEnabled(not ocupado)
         self.combo_qualidade.setEnabled(not ocupado and self.combo_formato.currentData() == "video")
         self.bt_baixar.setEnabled(False if ocupado else bool(self.modelo.itens))
@@ -648,7 +728,9 @@ class JanelaPrincipal(QMainWindow):
         return f"yt-dlp {v} · {ff}"
 
     def _restaurar_config(self) -> None:
-        self.edit_pasta.setText(self._config.value("pasta", str(pasta_downloads_padrao())))
+        pasta = self._config.value("pasta", str(pasta_downloads_padrao()))
+        self.edit_pasta.setText(pasta)
+        self.edit_pasta_config.setText(pasta)
         i = self.combo_formato.findData(self._config.value("formato", "video"))
         self.combo_formato.setCurrentIndex(max(i, 0))
         i = self.combo_qualidade.findData(self._config.value("altura", None, type=int))
@@ -673,7 +755,7 @@ class JanelaPrincipal(QMainWindow):
         self.conversao.aguardar(8000)
         self.audio.aguardar(8000)
         self.aba_conversao.inspecao.aguardar(3000)
-        self._config.setValue("pasta", self.edit_pasta.text())
+        self._config.setValue("pasta", self.edit_pasta_config.text())
         self._config.setValue("formato", self.combo_formato.currentData())
         self._config.setValue("altura", self.combo_qualidade.currentData() or 0)
         self._config.setValue("conexoes", self.spin_conexoes.value())
